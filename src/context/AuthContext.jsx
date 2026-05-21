@@ -1,0 +1,72 @@
+import { useEffect, useMemo, useState } from 'react'
+import { onAuthStateChanged } from 'firebase/auth'
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore'
+import { auth, db, hasFirebaseConfig } from '../firebase/config'
+import { AuthContext } from './authContextValue'
+
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(null)
+  const [profile, setProfile] = useState(null)
+  const [loading, setLoading] = useState(hasFirebaseConfig)
+
+  useEffect(() => {
+    if (!hasFirebaseConfig || !auth || !db) {
+      return undefined
+    }
+
+    return onAuthStateChanged(auth, async (currentUser) => {
+      setUser(currentUser)
+
+      if (!currentUser) {
+        setProfile(null)
+        setLoading(false)
+        return
+      }
+
+      try {
+        const profileRef = doc(db, 'users', currentUser.uid)
+        const snapshot = await getDoc(profileRef)
+
+        if (!snapshot.exists()) {
+          const fallbackProfile = {
+            uid: currentUser.uid,
+            name: currentUser.displayName || 'Pessoa acolhida',
+            email: currentUser.email,
+            role: 'jovem',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }
+
+          await setDoc(profileRef, fallbackProfile)
+          setProfile(fallbackProfile)
+          setLoading(false)
+          return
+        }
+
+        setProfile(
+          snapshot.data(),
+        )
+      } catch {
+        setProfile({
+          uid: currentUser.uid,
+          name: currentUser.displayName || 'Pessoa acolhida',
+          email: currentUser.email,
+          role: 'jovem',
+        })
+      }
+      setLoading(false)
+    })
+  }, [])
+
+  const value = useMemo(
+    () => ({
+      user,
+      profile,
+      loading,
+      isAdmin: ['admin', 'gestor', 'profissional'].includes(profile?.role),
+    }),
+    [user, profile, loading],
+  )
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
